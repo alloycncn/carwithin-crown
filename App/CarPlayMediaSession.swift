@@ -79,10 +79,14 @@ final class CarPlayMediaSession {
                     let output = try CarPlayAudio(secret: secret, peerAddress: peerAddress,
                         connectionID: connectionID.uint64Value, format: format, microphonePort: microphonePort)
                     output.onLog = { [weak self] in self?.onLog?($0) }
-                    // Keep calls and Siri on the iPhone; only intended playback goes to LAN viewers.
-                    if let onBrowserAudio, !requestsMicrophone, !["telephony", "speechrecognition"].contains(audioType) {
+                    // Calls and Siri also go to the LAN viewer: the car head unit is the speaker,
+                    // and its own microphone replaces the iPhone one on the uplink.
+                    if let onBrowserAudio {
                         let streamType = type.intValue
                         output.onBrowserAudio = { buffer, stamp in onBrowserAudio(streamType, buffer, stamp) }
+                    }
+                    if requestsMicrophone || ["telephony", "speechrecognition"].contains(audioType) {
+                        output.useExternalMicrophone()
                     }
                     audio[type.intValue] = output
                     hadAudio = true
@@ -253,6 +257,14 @@ final class CarPlayMediaSession {
         armFirstVideoRecovery()
     }
     var hasEventChannel: Bool { event != nil && eventCipher != nil }
+    /// Voice from the car head unit's own microphone, forwarded to every voice stream that
+    /// negotiated an uplink (telephony / speech recognition).
+    func pushMicrophone(_ pcm: Data, rate: Int) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            for output in self.audio.values { output.pushExternalPCM(pcm, rate: rate) }
+        }
+    }
     /// Full multitouch state: every slot is reported each time; missing slots report up.
     func touch(_ contacts: [CarPlayInfo.TouchContact]) {
         _ = sendHID(CarPlayInfo.HID.touch, CarPlayInfo.touchReport(contacts), label: CWL("触控"))

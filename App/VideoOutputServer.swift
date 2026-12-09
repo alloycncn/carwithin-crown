@@ -50,6 +50,8 @@ final class VideoOutputServer {
         var webCodecs = false
         var wantsAudio = false
         var usesAudioClock = false
+        /// Native receivers (car head unit) speak the same frames but never send web-page prefs.
+        var nativeClient = false
         let secure: Bool
         init(connection: NWConnection, secure: Bool) {
             self.connection = connection; self.secure = secure
@@ -103,6 +105,9 @@ final class VideoOutputServer {
     private var reportedStaleBrowserSource = false
     var onStaleBrowserSource: (() -> Void)?
     var onKeyframeRequest: ((String) -> Void)?
+    /// Voice uplink PCM16LE from a native receiver, at the rate it was captured.
+    var onNativeMic: ((Data, Int) -> Void)?
+    private var micFrames = 0
     /// The primary page's screen changed or the primary page disconnected.
     var onDisplay: ((BrowserDisplay?, UUID?) -> Void)?
     /// A page keeps hitching (skips, stalls) despite its performance mode. Called on the server queue.
@@ -136,6 +141,21 @@ final class VideoOutputServer {
         queue.async { [weak self] in self?.appendOnQueue(accessUnit, codec: codec) }
     }
 
+    /// CarPlay voice uplink from a native receiver: kind 3 frame,
+    /// [1 byte kind][8 bytes host timestamp][4 bytes rate BE][1 byte channels][1 byte reserved][PCM16LE].
+    private func handleBinary(_ payload: Data, client: Client) {
+        guard client.nativeClient, payload.count > 15 else { return }
+        let bytes = [UInt8](payload)
+        guard bytes[0] == 3 else { return }
+        let rate = (Int(bytes[9]) << 24) | (Int(bytes[10]) << 16) | (Int(bytes[11]) << 8) | Int(bytes[12])
+        guard (8000...48000).contains(rate) else { return }
+        micFrames += 1
+        if micFrames == 1 || micFrames % 100 == 0 {
+            onLog?(CWL("{1} 麦克风上行 #{2}：{3} Hz，{4} 字节", [String(describing: client.peer), String(describing: micFrames), String(describing: rate), String(describing: payload.count - 15)]))
+        }
+        onNativeMic?(payload.subdata(in: 15..<payload.count), rate)
+    }
+
     func appendAudio(_ buffer: AVAudioPCMBuffer, stream: Int, stamp: UInt64) {
         let frames = Int(buffer.frameLength)
         let channels = Int(buffer.format.channelCount)
@@ -160,7 +180,7 @@ final class VideoOutputServer {
             guard let self, self.browserAudio else { return }
             // Video can wait for the next keyframe while the same connection still has
             // capacity for audio. Only the actual socket backlog limits audio writes.
-            for client in Array(self.clients.values) where client.wantsAudio && client.streamStarted
+            for client in Array(self.clients.values) where (client.wantsAudio || client.nativeClient) && client.streamStarted
                 && client.pendingBytes < self.skipPendingBytes {
                 self.sendWebSocket(wire, opcode: 2, to: client)
             }
@@ -405,6 +425,7 @@ final class VideoOutputServer {
             while let frame = try takeWebSocketFrame(from: &client.buffer) {
                 switch frame.opcode {
                 case 1: try handleText(String(decoding: frame.payload, as: UTF8.self), client: client)
+                case 2: handleBinary(frame.payload, client: client)
                 case 8: close(client, reason: nil); return
                 case 9: sendWebSocket(frame.payload, opcode: 10, to: client)
                 case 10: break
@@ -423,6 +444,8 @@ final class VideoOutputServer {
             if !client.browserReady, let id = object["viewer"] as? String { client.viewerID = UUID(uuidString: id) }
             client.browserReady = true; client.waitingForIDR = true; client.streamStarted = false; client.skippingToIDR = false
             let webCodecs = object["decoder"] as? String == "webcodecs"
+            client.nativeClient = object["decoder"] as? String == "native"
+            if client.nativeClient { client.wantsAudio = true }
             if webCodecs != client.webCodecs || !client.streamStarted {
                 onLog?(CWL("{1} 使用{2}解码", [String(describing: client.peer), String(describing: webCodecs ? CWL(" WebCodecs 低延迟") : CWL(" MSE 兼容"))]))
             }

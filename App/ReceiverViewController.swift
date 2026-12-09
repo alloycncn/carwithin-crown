@@ -53,11 +53,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         let defaults = UserDefaults.standard
         let receivesOnPad = UIDevice.current.userInterfaceIdiom == .pad
         let legacy: SoundOutput = receivesOnPad && (defaults.object(forKey: "speakerAudio") as? Bool ?? true)
-            ? .carWithin : .phone
+            ? .carWithin : .browser
         let saved = (defaults.object(forKey: "soundOutput") as? Int).flatMap(SoundOutput.init(rawValue:)) ?? legacy
         if saved == .carWithin && !receivesOnPad {
-            defaults.set(SoundOutput.phone.rawValue, forKey: "soundOutput")
-            return .phone
+            defaults.set(SoundOutput.browser.rawValue, forKey: "soundOutput")
+            return .browser
         }
         return saved
     }()
@@ -3226,7 +3226,7 @@ extension ReceiverViewController {
         updateAirPlayStatus(CWL("等待启动 CarPlay。"))
         videoOutputSwitch.isOn = defaults.object(forKey: "videoOutputEnabled") as? Bool ?? true
         videoOutputSwitch.addTarget(self, action: #selector(videoOutputToggled), for: .valueChanged)
-        videoOutputPortField.text = String(defaults.object(forKey: "videoOutputPort") as? Int ?? 9888)
+        videoOutputPortField.text = String(defaults.object(forKey: "videoOutputPort") as? Int ?? 8080)
         secureVideoOutputPortField.text = (defaults.object(forKey: "secureVideoOutputPort") as? Int).map { String($0) }
         for (field, label) in [(videoOutputPortField, CWL("HTTP 端口")), (secureVideoOutputPortField, CWL("HTTPS 端口"))] {
             field.keyboardType = .numberPad

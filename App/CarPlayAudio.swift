@@ -58,6 +58,16 @@ final class CarPlayAudio {
     private let output: AVAudioFormat
     private let decoder: NativeAudioDecoder
     private var microphone: NativeMicrophone?
+    // Voice uplink fed by the car head unit over the LAN WebSocket instead of the iPhone mic.
+    private var externalMic = false
+    private var micConnection: NWConnection?
+    private var micPending = Data()
+    private var micPosition: Double = 0
+    private var micRate = 0
+    private var micPacketizer: MicrophonePacketizer?
+    private var micOpus: NativeOpusEncoder?
+    private let peerAddress: String
+    private let microphonePort: UInt16?
     private var queuedFrames = 0
     private var active = true
     private var playing = false
@@ -84,6 +94,11 @@ final class CarPlayAudio {
     var onBrowserAudio: ((AVAudioPCMBuffer, UInt64) -> Void)?
     init(secret: SymmetricKey, peerAddress: String, connectionID: UInt64, format: ReceiverAudioFormat, microphonePort: UInt16? = nil) throws {
         self.queue = Self.renderQueue; self.connectionID = connectionID; self.format = format
+        self.peerAddress = peerAddress; self.microphonePort = microphonePort
+        if let microphonePort, !format.isAAC, format.channels == 1 {
+            micRate = format.sampleRate
+            micPacketizer = MicrophonePacketizer(secret: secret, connectionID: connectionID)
+        }
         decoder = try NativeAudioDecoder(format: format)
         output = decoder.output
         cipher = AudioStream(secret: secret, connectionID: connectionID)
@@ -95,6 +110,86 @@ final class CarPlayAudio {
         }
         data.onPacket = { [weak self] in self?.receive($0) }
     }
+    // MARK: - Voice uplink from the car head unit
+
+    /// The head unit owns the microphone: stop local capture, send its PCM to the iPhone instead.
+    func useExternalMicrophone() {
+        guard microphonePort != nil else {
+            onLog?(CWL("该语音通道没有协商上行端口，麦克风不可用"))
+            return
+        }
+        guard !externalMic else { return }
+        externalMic = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let capture = self.microphone else { return }
+            capture.stop()
+            self.microphone = nil
+        }
+        onLog?(CWL("语音上行改用车机麦克风：{1} Hz 单声道", [String(describing: micRate)]))
+    }
+
+    func pushExternalPCM(_ pcm: Data, rate: Int) {
+        guard externalMic, (8000...48000).contains(rate) else { return }
+        queue.async { [weak self] in self?.deliverExternalPCM(pcm, rate: rate) }
+    }
+
+    private func deliverExternalPCM(_ pcm: Data, rate: Int) {
+        guard active, let port = microphonePort, let packetizer = micPacketizer, micRate > 0 else { return }
+        if micOpus == nil, format.isOpus { micOpus = try? NativeOpusEncoder(rate: micRate) }
+        if micConnection == nil {
+            let connection = NWConnection(host: NWEndpoint.Host(peerAddress),
+                                          port: NWEndpoint.Port(rawValue: port)!, using: .udp)
+            connection.start(queue: queue)
+            micConnection = connection
+        }
+        guard let connection = micConnection else { return }
+        micPending.append(rate == micRate ? pcm : Self.resample(pcm, from: rate, to: micRate, position: &micPosition))
+        let frames = micRate / 50, bytes = frames * 2
+        guard bytes > 0 else { return }
+        while micPending.count >= bytes {
+            var chunk = Data(micPending.prefix(bytes))
+            micPending.removeFirst(bytes)
+            // CarPlay voice PCM is big-endian; the head unit sends little-endian.
+            var index = chunk.startIndex
+            while index + 1 < chunk.endIndex {
+                chunk.swapAt(index, index + 1)
+                index += 2
+            }
+            var payload = chunk
+            if let encoder = micOpus {
+                guard let encoded = (try? encoder.encode(chunk)) ?? nil else { continue }
+                payload = encoded
+            }
+            guard let wire = try? packetizer.seal(payload, frames: UInt32(frames)) else { continue }
+            connection.send(content: wire, completion: .contentProcessed { _ in })
+        }
+    }
+
+    /// Linear interpolation across 16-bit little-endian mono samples.
+    private static func resample(_ pcm: Data, from source: Int, to target: Int, position: inout Double) -> Data {
+        let count = pcm.count / 2
+        guard count > 1, source > 0, target > 0 else { return Data() }
+        var input = [Int16](repeating: 0, count: count)
+        pcm.withUnsafeBytes { raw in
+            let values = raw.bindMemory(to: UInt16.self)
+            for index in 0..<count { input[index] = Int16(bitPattern: UInt16(littleEndian: values[index])) }
+        }
+        let step = Double(source) / Double(target)
+        var result = Data()
+        if position < 0 { position = 0 }
+        while position < Double(count - 1) {
+            let index = Int(position)
+            let fraction = position - Double(index)
+            let value = Double(input[index]) * (1 - fraction) + Double(input[index + 1]) * fraction
+            var sample = Int16(max(-32768, min(32767, value))).littleEndian
+            withUnsafeBytes(of: &sample) { result.append(contentsOf: $0) }
+            position += step
+        }
+        position -= Double(count - 1)
+        if position < 0 { position = 0 }
+        return result
+    }
+
     private func receive(_ wire: Data) {
         guard active else { return }
         do {
@@ -242,6 +337,7 @@ final class CarPlayAudio {
     private func stopOnQueue() {
         guard active else { return }; active = false
         if let microphone { DispatchQueue.main.async { microphone.stop() } }; microphone = nil
+        micConnection?.cancel(); micConnection = nil; micPending.removeAll()
         data.stop(); control.stop(); player?.stop(); engine?.stop(); queuedFrames = 0
         if playing {
             playing = false; Self.playingStreams -= 1

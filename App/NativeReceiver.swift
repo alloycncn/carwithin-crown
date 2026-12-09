@@ -810,6 +810,10 @@ final class NativeReceiver {
                     media.onBrowserAudio = { [weak self] stream, buffer, stamp in
                         self?.videoOutput.appendAudio(buffer, stream: stream, stamp: stamp)
                     }
+                    // Calls and Siri play on the car head unit; its microphone feeds the uplink.
+                    videoOutput.onNativeMic = { [weak media] pcm, rate in
+                        media?.pushMicrophone(pcm, rate: rate)
+                    }
                 }
                 if let nightMode { media.setNightMode(nightMode) }
                 var reportedProjectionVideo = false
