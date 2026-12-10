@@ -1652,6 +1652,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
     private var browserAddress: String? {
         return ReceiverConfiguration.wifiIPv4Address()
+            ?? ReceiverConfiguration.hotspotIPv4Address()
             ?? (UIDevice.current.userInterfaceIdiom == .phone ? nil : ReceiverConfiguration.localIPv4Addresses().first)
     }
     private func portNumber(_ text: String?) -> UInt16? {

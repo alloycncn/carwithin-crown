@@ -132,6 +132,16 @@ struct ReceiverConfiguration {
         localIPv4Addresses(interface: "en0").first
     }
 
+    /// 个人热点开启时，iPhone 自己并不“加入” Wi-Fi，en0 上没有地址；
+    /// 热点网关落在 bridge100 / ap1 上（iPhone 固定 172.20.10.1）。
+    /// 车机作为站点连这个热点、再回连本机服务时必须用这个地址，
+    /// 否则本机 CarPlay 会一直卡在“正在等待 Wi-Fi 分配 IP 地址”。
+    static func hotspotIPv4Address() -> String? {
+        if let value = localIPv4Addresses(interface: "bridge100").first { return value }
+        if let value = localIPv4Addresses(interface: "ap1").first { return value }
+        return localIPv4Addresses().first { $0.hasPrefix("172.20.10.") }
+    }
+
     static func localIPv4Addresses(interface: String? = nil) -> [String] {
         var first: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&first) == 0 else { return [] }

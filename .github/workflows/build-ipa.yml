@@ -8,15 +8,23 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: build-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    runs-on: macos-14
+    # 本账号可用的是 x64 macOS runner；macos-14 已解析为 arm64 配置且不受支持
+    runs-on: macos-15-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
-      - name: Show Xcode version
-        run: xcodebuild -version
+      - name: Show runner and Xcode version
+        run: |
+          uname -a
+          uname -m
+          xcodebuild -version
 
       - name: Archive (unsigned)
         run: |
