@@ -26,6 +26,15 @@ jobs:
           uname -m
           xcodebuild -version
 
+      - name: Assert hotspot fix present in source
+        run: |
+          set -e
+          echo "src sha256: $(shasum -a 256 App/ReceiverConfiguration.swift | cut -d' ' -f1)"
+          grep -n 'hotspotIPv4Address' App/ReceiverConfiguration.swift
+          grep -n 'bridge100' App/ReceiverConfiguration.swift
+          grep -n 'hotspotIPv4Address' App/ReceiverViewController.swift
+          echo source-ok
+
       - name: Archive (unsigned)
         run: |
           set -o pipefail
@@ -76,7 +85,7 @@ jobs:
           git init -q
           cp "$GITHUB_WORKSPACE/CrownCarWithin-unsigned.ipa" ./CrownCarWithin-unsigned.ipa
           git add CrownCarWithin-unsigned.ipa
-          git -c user.name=ci -c user.email=ci@local commit -q -m "ipa $GITHUB_SHA"
+          git -c user.name=ci -c user.email=ci@local commit -q -m "ipa $GITHUB_SHA bin $(shasum -a 256 CrownCarWithin-unsigned.ipa | cut -d' ' -f1)"
           git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/artifact
           echo pushed
 
