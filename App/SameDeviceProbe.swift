@@ -78,7 +78,18 @@ final class SameDeviceProbe {
         receivedVideo = true
     }
     private func requestSession(_ configuration: ReceiverConfiguration) throws {
-        let wifi = try AccessoryMessages.WiFi(ssid: configuration.ssid, password: configuration.password, channel: configuration.wifiChannel)
+        // 本机模式下车机直连本机地址，手机本身就是热点，不需要让 iPhone 再去加入某个 Wi-Fi。
+        // 无线组只在真的配置了 Wi-Fi 预设时才带上；空 SSID 或格式不合法时一律省略，
+        // 避免把协议层的 SSID 长度校验（1...32）变成会话失败原因。
+        var wifi: AccessoryMessages.WiFi?
+        if configuration.ssid.isEmpty {
+            onLog?(CWL("本机模式未配置 Wi-Fi 预设，本次请求不带无线组"))
+        } else {
+            wifi = try? AccessoryMessages.WiFi(ssid: configuration.ssid, password: configuration.password, channel: configuration.wifiChannel)
+            if wifi == nil {
+                onLog?(CWL("Wi-Fi 预设格式不合法，本次请求不带无线组"))
+            }
+        }
         try send(AccessoryMessages.startSession(address: configuration.address, port: configuration.port,
             deviceID: configuration.deviceID, wifi: wifi))
     }
