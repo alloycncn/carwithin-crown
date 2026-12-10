@@ -2047,7 +2047,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private func refreshNetworkSummary() {
         let name = ssidField.text ?? ""
         connectionHelp.isHidden = false
-        if needsNetworkDetails, !name.isEmpty {
+        if modeControl.selectedSegmentIndex == 1 {
+            networkSummary.text = CWL("本机模式不需要 Wi-Fi 预设：车机连同一网络后直接填上方地址。")
+        } else if needsNetworkDetails, !name.isEmpty {
             networkSummary.text = CWL("CarPlay Wi-Fi 预设：{1}", [String(describing: name)])
         } else if needsNetworkDetails {
             networkSummary.text = CWL("请在设置中添加或选择 Wi-Fi 预设。")
@@ -2115,7 +2117,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         } catch { passwordStatus.text = CWL("无法删除 Wi-Fi 预设：{1}", [String(describing: error.localizedDescription)]) }
     }
     private func saveSettings(_ config: ReceiverConfiguration) -> Bool {
-        let saveWiFi = needsNetworkDetails
+        let saveWiFi = needsNetworkDetails && modeControl.selectedSegmentIndex != 1
         do { if saveWiFi { try WiFiCredentials.save(config.password, for: config.ssid) } }
         catch { statusLabel.text = CWL("无法安全保存 Wi-Fi 密码，请重试。"); return false }
         if saveWiFi {
@@ -2308,7 +2310,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             outputPort = nil
             httpsPort = nil
         }
-        let requiresWiFiCredentials = needsNetworkDetails
+        // 本机 CarPlay 走的是车机直连本机地址，不用 BLE 把车机带进 Wi-Fi，
+        // 所以 Wi-Fi 预设密码对本机模式没有意义，不该拦启动。
+        let requiresWiFiCredentials = needsNetworkDetails && modeControl.selectedSegmentIndex != 1
         guard !requiresWiFiCredentials || openNetworkSwitch.isOn || !(passwordField.text ?? "").isEmpty else {
             stopVehicleProjection()
             statusLabel.text = CWL("请输入 Wi-Fi 密码；开放网络请选择“无密码”。")
@@ -2785,7 +2789,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             : local ? CWL("无需外接盒子，直接在这台 iPhone 上启动并显示 CarPlay。") : CWL("接收另一台 iPhone 的导航、音乐和触控画面。")
         connectionHelp.text = remote
             ? CWL("让 iPhone 和 iPad 连接同一个 Wi-Fi。")
-            : local ? CWL("先在系统设置连接 Wi-Fi，再在 CarWithin 选择对应预设。")
+            : local ? CWL("开个人热点并把车机连上来，或让车机与本机处于同一网络。")
             : CWL("先启动此接收屏，再从另一台 iPhone 发起连接。")
         refreshNetworkSummary()
         refreshVideoOutputSummary()
