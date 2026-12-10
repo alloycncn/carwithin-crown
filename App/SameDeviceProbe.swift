@@ -79,6 +79,9 @@ final class SameDeviceProbe {
     }
     private func requestSession(_ configuration: ReceiverConfiguration) throws {
         let wifi = try AccessoryMessages.WiFi(ssid: configuration.ssid, password: configuration.password, channel: configuration.wifiChannel)
+        onLog?(CWL("0x4301 会话参数：地址 {1}:{2}，SSID=\"{3}\"，密码长度 {4}，信道 {5}",
+                   [String(describing: configuration.address), String(describing: configuration.port),
+                    configuration.ssid, String(configuration.password.count), String(configuration.wifiChannel)]))
         try send(AccessoryMessages.startSession(address: configuration.address, port: configuration.port,
             deviceID: configuration.deviceID, wifi: wifi))
     }

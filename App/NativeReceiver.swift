@@ -473,7 +473,12 @@ final class NativeReceiver {
                     guard !self.usesKoveVideoLifecycle || (self.connections[id] === connection && self.sessions[id] === state) else { return }
                     switch update {
                     case .ready:
-                        self.log(CWL("收到控制连接"))
+                        var peer = String(describing: connection.endpoint)
+                        if case .hostPort(let host, let port) = connection.endpoint {
+                            peer = "\(host):\(port.rawValue)"
+                        }
+                        state.peerAddress = peer
+                        self.log(CWL("收到控制连接（对端 {1}）", [peer]))
                         self.receive(connection, id: id, state: state, configuration: configuration, identity: identity)
                     case .failed, .cancelled:
                         if self.usesKoveVideoLifecycle { self.closeMediaSession(id: id, state: state) }
@@ -693,6 +698,8 @@ final class NativeReceiver {
         var cipher: ControlCipher?
         var media: CarPlayMediaSession?
         var peerAddress = ""
+        var firstBytesLogged = false
+        var requestsParsed = 0
         init(credentials: AirPlayCredentials?) {
             if let credentials {
                 setup = PairSetup(identifier: credentials.identifier, signingKey: credentials.signingKey) {
@@ -711,10 +718,21 @@ final class NativeReceiver {
             guard !self.usesKoveVideoLifecycle || (self.connections[id] === connection && self.sessions[id] === state) else { return }
             do {
                 if let data, !data.isEmpty {
+                    if !state.firstBytesLogged {
+                        state.firstBytesLogged = true
+                        let preview = data.prefix(64)
+                        let hex = preview.map { String(format: "%02X", $0) }.joined(separator: " ")
+                        let ascii = preview.map { byte -> String in
+                            guard let sc = UnicodeScalar(UInt32(byte)), byte >= 32 && byte < 127 else { return "." }
+                            return String(Character(sc))
+                        }.joined()
+                        self.log(CWL("控制首包（{1} 字节）HEX：{2} | ASCII：{3}", [String(describing: data.count), hex, ascii]))
+                    }
                     var input = data
                     while true {
                         let plaintext = try state.cipher?.receive(input) ?? input
                         guard let request = try state.parser.append(plaintext, maximumRequests: 1).first else { break }
+                        state.requestsParsed += 1
                         self.log(CWL("{1} {2} [{3} 字节]", [String(describing: request.method), String(describing: request.target.prefix(100)), String(describing: request.body.count)]))
                         let response = try self.respond(request, state: state, configuration: configuration, identity: identity)
                         let encoded = response.encoded(for: request)
@@ -747,6 +765,9 @@ final class NativeReceiver {
         }
     }
     private func finishReceive(_ connection: NWConnection, id: UUID, state: SessionState) {
+        let setupComplete = state.setup?.complete ?? false
+        self.log(CWL("控制连接结束：对端 {1}，已解析 {2} 条请求，配对完成={3}，已加密={4}",
+                     [state.peerAddress, String(state.requestsParsed), String(setupComplete), String(state.cipher != nil)]))
         if usesKoveVideoLifecycle { closeMediaSession(id: id, state: state); connection.cancel() }
         else { connection.cancel(); connections.removeValue(forKey: id) }
     }
