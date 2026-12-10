@@ -1840,12 +1840,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             : followsCarScreen ? (screen.map { CWL("车机屏幕 {1}", [String(describing: $0.title)]) } ?? CWL("尚无车机屏幕，用固定分辨率")) : CWL("固定尺寸")
         log(CWL("画面计划：{1}×{2} @ {3} FPS {4}（{5}{6}）", [String(describing: plan.width), String(describing: plan.height), String(describing: plan.fps), String(describing: plan.codec.displayName), String(describing: source), String(describing: lightLevel > 0 ? CWL("，减轻档 {1}", [String(describing: lightLevel)]) : "")]))
         config.browserAudio = soundOutput == .browser && config.videoOutputPort != nil && outputMode == .browser
-        // 本机 CarPlay 的画面同样是 iOS 以 AirPlay(HLS) 推进来的，只是输出模式算出来是
-        // .browser（menuOrder 首项），不是 .airPlay。少了这个流标识就不会创建 HLS 服务，
-        // 所有 AirPlay 请求都会 404，结果就是一个视频帧都收不到。
-        if (outputMode == .airPlay || modeControl.selectedSegmentIndex == 1), config.videoOutputPort != nil {
-            if config.airPlayStreamID == nil { config.airPlayStreamID = UUID() }
-        }
+        if outputMode == .airPlay, config.videoOutputPort != nil { config.airPlayStreamID = UUID() }
         if let profile = outputMode.zeehoProfile {
             config.zeehoHandlebarInput = outputMode == .zeehoAE6
             config.zeehoProfile = profile
@@ -2060,7 +2055,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         let name = ssidField.text ?? ""
         connectionHelp.isHidden = false
         if modeControl.selectedSegmentIndex == 1 {
-            networkSummary.text = CWL("本机模式不需要 Wi-Fi 预设：车机连同一网络后直接填上方地址。")
+            networkSummary.text = name.isEmpty
+                ? CWL("本机模式仍需填写 CarPlay Wi-Fi 名称与密码（协议要求），地址填本机热点 IP。")
+                : CWL("CarPlay Wi-Fi 预设：{1}", [String(describing: name)])
         } else if needsNetworkDetails, !name.isEmpty {
             networkSummary.text = CWL("CarPlay Wi-Fi 预设：{1}", [String(describing: name)])
         } else if needsNetworkDetails {
@@ -2129,7 +2126,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         } catch { passwordStatus.text = CWL("无法删除 Wi-Fi 预设：{1}", [String(describing: error.localizedDescription)]) }
     }
     private func saveSettings(_ config: ReceiverConfiguration) -> Bool {
-        let saveWiFi = needsNetworkDetails && modeControl.selectedSegmentIndex != 1
+        let saveWiFi = needsNetworkDetails
         do { if saveWiFi { try WiFiCredentials.save(config.password, for: config.ssid) } }
         catch { statusLabel.text = CWL("无法安全保存 Wi-Fi 密码，请重试。"); return false }
         if saveWiFi {
@@ -2322,9 +2319,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             outputPort = nil
             httpsPort = nil
         }
-        // 本机 CarPlay 走的是车机直连本机地址，不用 BLE 把车机带进 Wi-Fi，
-        // 所以 Wi-Fi 预设密码对本机模式没有意义，不该拦启动。
-        let requiresWiFiCredentials = needsNetworkDetails && modeControl.selectedSegmentIndex != 1
+        let requiresWiFiCredentials = needsNetworkDetails
         guard !requiresWiFiCredentials || openNetworkSwitch.isOn || !(passwordField.text ?? "").isEmpty else {
             stopVehicleProjection()
             statusLabel.text = CWL("请输入 Wi-Fi 密码；开放网络请选择“无密码”。")

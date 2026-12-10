@@ -20,12 +20,6 @@ final class SameDeviceProbe {
     private var controlVerified = false
     private var receivedVideo = false
     private var expectsLocalControl = true
-    /// 本机模式下 iPhone 自己就是热点，`configuration.address`（如 172.20.10.1）正是它自己的
-    /// 接口地址，CarPlay 栈收到 StartSession 后不会回连自身；改用回环地址，让控制与媒体连接
-    /// 直接落到本进程 0.0.0.0 监听端口上。
-    private var sessionAddress: String {
-        expectsLocalControl ? "127.0.0.1" : (configuration?.address ?? "")
-    }
     var onLog: ((String) -> Void)?
     var onFinished: ((String) -> Void)?
     var onStage: ((String) -> Void)?
@@ -84,23 +78,8 @@ final class SameDeviceProbe {
         receivedVideo = true
     }
     private func requestSession(_ configuration: ReceiverConfiguration) throws {
-        // 本机模式下车机直连本机地址，手机本身就是热点，不需要让 iPhone 再去加入某个 Wi-Fi。
-        // 无线组只在真的配置了 Wi-Fi 预设时才带上；空 SSID 或格式不合法时一律省略，
-        // 避免把协议层的 SSID 长度校验（1...32）变成会话失败原因。
-        var wifi: AccessoryMessages.WiFi?
-        if configuration.ssid.isEmpty {
-            onLog?(CWL("本机模式未配置 Wi-Fi 预设，本次请求不带无线组"))
-        } else {
-            wifi = try? AccessoryMessages.WiFi(ssid: configuration.ssid, password: configuration.password, channel: configuration.wifiChannel)
-            if wifi == nil {
-                onLog?(CWL("Wi-Fi 预设格式不合法，本次请求不带无线组"))
-            }
-        }
-        let address = sessionAddress
-        if address != configuration.address {
-            onLog?(CWL("本机回连地址由 {1} 改写为 {2}", [configuration.address, address]))
-        }
-        try send(AccessoryMessages.startSession(address: address, port: configuration.port,
+        let wifi = try AccessoryMessages.WiFi(ssid: configuration.ssid, password: configuration.password, channel: configuration.wifiChannel)
+        try send(AccessoryMessages.startSession(address: configuration.address, port: configuration.port,
             deviceID: configuration.deviceID, wifi: wifi))
     }
     private func stage(_ message: String) { onLog?(message); onStage?(message) }
@@ -186,7 +165,7 @@ final class SameDeviceProbe {
             }
             requested = true
             stage(expectsLocalControl
-                ? CWL("已请求在 {1}:{2} 启动 CarPlay，会话正在等待 TCP 连接", [sessionAddress, String(describing: configuration.port)])
+                ? CWL("已请求在 {1}:{2} 启动 CarPlay，会话正在等待 TCP 连接", [String(describing: configuration.address), String(describing: configuration.port)])
                 : CWL("已向 {1}（{2}:{3}）请求 CarPlay。请保持此 App 运行并查看 iPad 画面。", [String(describing: configuration.name), String(describing: configuration.address), String(describing: configuration.port)]))
         default: onLog?(String(format: CWL("未处理的配件消息 0x%04X"), message.id))
         }

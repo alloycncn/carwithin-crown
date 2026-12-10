@@ -332,9 +332,7 @@ final class VideoOutputServer {
             headers[String(line[..<colon]).lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
         }
         client.buffer.removeAll(keepingCapacity: false)
-        // 只有 /airplay/<uuid>/... 才交给 HLS 处理。否则 hls 一旦创建，
-        // 会把 /video.h264、/、/stream 等全部吞成 404。
-        if let hls, path.hasPrefix("/airplay/") {
+        if let hls {
             let resource = hls.resource(at: path)
             #if DEBUG
             logAirPlayRequest(from: client.peer, method: "GET", path: path, status: resource == nil ? 404 : 200)
