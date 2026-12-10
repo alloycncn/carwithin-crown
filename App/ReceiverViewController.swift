@@ -598,6 +598,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     override var prefersStatusBarHidden: Bool { fullscreenContainer != nil }
     override var prefersHomeIndicatorAutoHidden: Bool { fullscreenContainer != nil }
     private var displayedVideo = false
+    /// 本机配件会话的阶段轨迹，失败时一并显示，方便判断卡在哪一步。
+    private var stageTrail: [String] = []
     private var identity: AccessoryIdentity?
     private var running = false
     private var checkingForUpdates = false
@@ -1344,14 +1346,19 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             if self.modeControl.selectedSegmentIndex == 2 {
                 self.statusLabel.text = CWL("正在连接 iPad…")
             } else {
-                self.statusLabel.text = CWL("正在连接 CarPlay…")
+                // 直接把阶段原文显示出来：本机配件会话链路长，卡在哪一步必须一眼可见，
+                // 否则只会一直停在“正在连接 CarPlay…”而无法定位。
+                self.statusLabel.text = message
+                self.stageTrail.append(message)
                 self.scheduleStartupHint()
             }
         }
         sameDevice.onLog = { [weak self] in self?.log($0) }
         sameDevice.onFinished = { [weak self] message in
-            self?.stop()
-            self?.statusLabel.text = message
+            guard let self else { return }
+            let trail = self.stageTrail.suffix(3).joined(separator: " → ")
+            self.stop()
+            self.statusLabel.text = trail.isEmpty ? message : CWL("{1}（阶段：{2}）", [message, trail])
         }
         #if DEBUG
         // Clears screens recorded by automated tests with a simulated browser.
@@ -1833,7 +1840,12 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             : followsCarScreen ? (screen.map { CWL("车机屏幕 {1}", [String(describing: $0.title)]) } ?? CWL("尚无车机屏幕，用固定分辨率")) : CWL("固定尺寸")
         log(CWL("画面计划：{1}×{2} @ {3} FPS {4}（{5}{6}）", [String(describing: plan.width), String(describing: plan.height), String(describing: plan.fps), String(describing: plan.codec.displayName), String(describing: source), String(describing: lightLevel > 0 ? CWL("，减轻档 {1}", [String(describing: lightLevel)]) : "")]))
         config.browserAudio = soundOutput == .browser && config.videoOutputPort != nil && outputMode == .browser
-        if outputMode == .airPlay, config.videoOutputPort != nil { config.airPlayStreamID = UUID() }
+        // 本机 CarPlay 的画面同样是 iOS 以 AirPlay(HLS) 推进来的，只是输出模式算出来是
+        // .browser（menuOrder 首项），不是 .airPlay。少了这个流标识就不会创建 HLS 服务，
+        // 所有 AirPlay 请求都会 404，结果就是一个视频帧都收不到。
+        if (outputMode == .airPlay || modeControl.selectedSegmentIndex == 1), config.videoOutputPort != nil {
+            if config.airPlayStreamID == nil { config.airPlayStreamID = UUID() }
+        }
         if let profile = outputMode.zeehoProfile {
             config.zeehoHandlebarInput = outputMode == .zeehoAE6
             config.zeehoProfile = profile
@@ -2356,6 +2368,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 autoRestarts = 0; lightLevel = 0; reportedScreen = nil; primaryViewer = nil
                 browserBackgroundRecovery = .ready
                 instrumentSourceRecovery = nil
+                stageTrail.removeAll()
             }
             configureDisplay(&config)
             do { try config.validate(requiresWiFiCredentials: requiresWiFiCredentials) } catch {
