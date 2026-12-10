@@ -2779,7 +2779,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         let title = remote ? CWL("连接到 iPad") : local ? CWL("本机 CarPlay") : CWL("CarPlay 接收屏")
         let headingText = NSMutableAttributedString(string: title)
         if local, let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
-            headingText.append(NSAttributedString(string: "（\(version)）", attributes: [
+            let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "-"
+            headingText.append(NSAttributedString(string: "（\(version) · b\(build)）", attributes: [
                 .font: UIFont.monospacedDigitSystemFont(ofSize: 15, weight: .semibold),
                 .foregroundColor: UIColor.secondaryLabel
             ]))
