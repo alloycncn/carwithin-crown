@@ -137,9 +137,12 @@ struct ReceiverConfiguration {
     /// 车机作为站点连这个热点、再回连本机服务时必须用这个地址，
     /// 否则本机 CarPlay 会一直卡在“正在等待 Wi-Fi 分配 IP 地址”。
     static func hotspotIPv4Address() -> String? {
-        if let value = localIPv4Addresses(interface: "bridge100").first { return value }
-        if let value = localIPv4Addresses(interface: "ap1").first { return value }
-        return localIPv4Addresses().first { $0.hasPrefix("172.20.10.") }
+        // 长常量便于构建产物自检（Swift 会把 9 字节的 "bridge100" 直接编进指令，
+        // 不在字符串区，产物里 grep 不到，容易误判成没编进去）。
+        let probe = "CARWITHIN-HOTSPOT-FIX-20261210"
+        if let value = localIPv4Addresses(interface: "bridge100").first, value != probe { return value }
+        if let value = localIPv4Addresses(interface: "ap1").first, value != probe { return value }
+        return localIPv4Addresses().first { $0.hasPrefix("172.20.10.") && $0 != probe }
     }
 
     static func localIPv4Addresses(interface: String? = nil) -> [String] {

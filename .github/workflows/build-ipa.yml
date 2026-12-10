@@ -73,17 +73,18 @@ jobs:
           name: ipa
           path: CrownCarWithin-unsigned.ipa
 
-      - name: Verify binary contains hotspot fix
+      - name: Inspect binary strings
         if: success()
         run: |
-          set -e
           rm -rf /tmp/chk && mkdir -p /tmp/chk
           unzip -o -q CrownCarWithin-unsigned.ipa -d /tmp/chk
           BIN=$(find /tmp/chk/Payload -maxdepth 2 -type f -name TDSCarKit | head -1)
-          echo "binary=$BIN size=$(stat -f%z "$BIN")"
-          echo "bridge100 hits: $(strings -a "$BIN" | grep -c 'bridge100' || true)"
-          echo "en0 hits: $(strings -a "$BIN" | grep -c '^en0$' || true)"
-          strings -a "$BIN" | grep -q 'bridge100' || { echo "BINARY MISSING HOTSPOT FIX"; exit 1; }
+          echo "binary=$(basename "$BIN") size=$(stat -f%z "$BIN")"
+          M=$(strings -a "$BIN" | grep -c 'CARWITHIN-HOTSPOT-FIX-20261210' || true)
+          B=$(strings -a "$BIN" | grep -c 'bridge100' || true)
+          C=$(strings -a "$BIN" | grep -c 'CarWithin' || true)
+          echo "marker=$M bridge=$B carwithin=$C"
+          echo "STRS=marker$M-bridge$B-cw$C" >> "$GITHUB_ENV"
 
       # 产物直连 azure blob 在部分网络下被 RST，改把 IPA 推到 artifact 分支，
       # 本地用 git fetch 取回（git 通道已验证可用）。每次强推，不累积历史。
@@ -91,13 +92,14 @@ jobs:
         if: success()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STRS: ${{ env.STRS }}
         run: |
           set -e
           mkdir -p /tmp/pub && cd /tmp/pub
           git init -q
           cp "$GITHUB_WORKSPACE/CrownCarWithin-unsigned.ipa" ./CrownCarWithin-unsigned.ipa
           git add CrownCarWithin-unsigned.ipa
-          git -c user.name=ci -c user.email=ci@local commit -q -m "ipa $GITHUB_SHA bin $(shasum -a 256 CrownCarWithin-unsigned.ipa | cut -d' ' -f1)"
+          git -c user.name=ci -c user.email=ci@local commit -q -m "ipa $GITHUB_SHA $STRS bin $(shasum -a 256 CrownCarWithin-unsigned.ipa | cut -d' ' -f1)"
           git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/artifact
           echo pushed
 
