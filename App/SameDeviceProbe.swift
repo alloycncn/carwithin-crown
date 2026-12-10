@@ -79,11 +79,17 @@ final class SameDeviceProbe {
     }
     private func requestSession(_ configuration: ReceiverConfiguration) throws {
         let wifi = try AccessoryMessages.WiFi(ssid: configuration.ssid, password: configuration.password, channel: configuration.wifiChannel)
-        onLog?(CWL("0x4301 会话参数：地址 {1}:{2}，SSID=\"{3}\"，密码长度 {4}，信道 {5}",
+        let security = configuration.password.isEmpty ? 0 : 2
+        onLog?(CWL("0x4301 会话参数：地址 {1}:{2}，SSID=\"{3}\"，密码长度 {4}，信道 {5}，安全 {6}",
                    [String(describing: configuration.address), String(describing: configuration.port),
-                    configuration.ssid, String(configuration.password.count), String(configuration.wifiChannel)]))
-        try send(AccessoryMessages.startSession(address: configuration.address, port: configuration.port,
-            deviceID: configuration.deviceID, wifi: wifi))
+                    configuration.ssid, String(configuration.password.count), String(configuration.wifiChannel),
+                    String(security)]))
+        let message = try AccessoryMessages.startSession(address: configuration.address, port: configuration.port,
+            deviceID: configuration.deviceID, wifi: wifi)
+        let wire = try message.encoded()
+        onLog?(CWL("0x4301 报文（{1} 字节）HEX：{2}", [String(wire.count),
+            wire.map { String(format: "%02X", $0) }.joined(separator: " ")]))
+        try send(message)
     }
     private func stage(_ message: String) { onLog?(message); onStage?(message) }
     private func finish(_ message: String) { onLog?(message); stop(); onFinished?(message) }

@@ -483,6 +483,8 @@ final class NativeReceiver {
                         self.log(CWL("收到控制连接（对端 {1}）", [peer]))
                         self.receive(connection, id: id, state: state, configuration: configuration, identity: identity)
                     case .failed, .cancelled:
+                        self.log(CWL("控制连接中断（对端 {1}，已解析 {2} 条请求）",
+                                     [state.peerAddress, String(state.requestsParsed)]))
                         if self.usesKoveVideoLifecycle { self.closeMediaSession(id: id, state: state) }
                         else { state.media?.stop(); self.sessions.removeValue(forKey: id); self.connections.removeValue(forKey: id) }
                     default: break
