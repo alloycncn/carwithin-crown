@@ -478,7 +478,7 @@ final class NativeReceiver {
                             peer = "\(host):\(port.rawValue)"
                             // peerAddress 必须保持纯主机地址：下游 MediaTiming / MediaTCPListener
                             // 用 inet_pton 解析，带端口的 "host:port" 会解析失败并拒绝首个 SETUP。
-                            state.peerAddress = host
+                            state.peerAddress = "\(host)"
                         }
                         self.log(CWL("收到控制连接（对端 {1}）", [peer]))
                         self.receive(connection, id: id, state: state, configuration: configuration, identity: identity)
