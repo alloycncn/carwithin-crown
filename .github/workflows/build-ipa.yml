@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: build-ipa-${{ github.ref }}
@@ -63,6 +63,22 @@ jobs:
         with:
           name: ipa
           path: CrownCarWithin-unsigned.ipa
+
+      # 产物直连 azure blob 在部分网络下被 RST，改把 IPA 推到 artifact 分支，
+      # 本地用 git fetch 取回（git 通道已验证可用）。每次强推，不累积历史。
+      - name: Publish IPA to artifact branch
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p /tmp/pub && cd /tmp/pub
+          git init -q
+          cp "$GITHUB_WORKSPACE/CrownCarWithin-unsigned.ipa" ./CrownCarWithin-unsigned.ipa
+          git add CrownCarWithin-unsigned.ipa
+          git -c user.name=ci -c user.email=ci@local commit -q -m "ipa $GITHUB_SHA"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/artifact
+          echo pushed
 
       - uses: actions/upload-artifact@v4
         if: failure()
