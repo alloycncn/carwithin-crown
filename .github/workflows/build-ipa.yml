@@ -73,6 +73,18 @@ jobs:
           name: ipa
           path: CrownCarWithin-unsigned.ipa
 
+      - name: Verify binary contains hotspot fix
+        if: success()
+        run: |
+          set -e
+          rm -rf /tmp/chk && mkdir -p /tmp/chk
+          unzip -o -q CrownCarWithin-unsigned.ipa -d /tmp/chk
+          BIN=$(find /tmp/chk/Payload -maxdepth 2 -type f -name TDSCarKit | head -1)
+          echo "binary=$BIN size=$(stat -f%z "$BIN")"
+          echo "bridge100 hits: $(strings -a "$BIN" | grep -c 'bridge100' || true)"
+          echo "en0 hits: $(strings -a "$BIN" | grep -c '^en0$' || true)"
+          strings -a "$BIN" | grep -q 'bridge100' || { echo "BINARY MISSING HOTSPOT FIX"; exit 1; }
+
       # 产物直连 azure blob 在部分网络下被 RST，改把 IPA 推到 artifact 分支，
       # 本地用 git fetch 取回（git 通道已验证可用）。每次强推，不累积历史。
       - name: Publish IPA to artifact branch
